@@ -501,7 +501,7 @@ export class AssemblyMode {
 
   async doPower() {
     if (this.poweredOn) return;
-    if (!this.allDone) {
+    if (!this.allDone && !this.job.repair) {
       const go = await modal('Checklist incomplete', 'Some build steps are not finished. Power on anyway? Things may not work…', [{ label: 'Keep building', value: false }, { label: 'Power on', value: true, kind: 'danger' }]);
       if (!go) return;
     }
