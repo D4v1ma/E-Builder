@@ -16,7 +16,7 @@ function ac() {
 export function setSound(on) { enabled = on; if (!on) buzz(false); }
 export function soundOn() { return enabled; }
 
-function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0, delay = 0) {
+export function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0, delay = 0) {
   if (!enabled) return;
   const a = ac(); if (!a) return;
   const t = a.currentTime + delay;

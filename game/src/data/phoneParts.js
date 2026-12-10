@@ -19,15 +19,18 @@ export const PHONE_PARTS = [
   { id: 'dp-s-lcd', cat: 'display', name: '6.1" IPS LCD 60Hz', price: 39, size: 'S', panel: 'LCD', hz: 60, nits: 600, power: 1.1, desc: '1080p · 60 Hz' },
   { id: 'dp-s-oled', cat: 'display', name: '6.1" OLED 120Hz', price: 99, size: 'S', panel: 'OLED', hz: 120, nits: 1600, power: 0.9, desc: '1170p · 120 Hz · HDR' },
   { id: 'dp-l-oled', cat: 'display', name: '6.7" LTPO OLED 120Hz', price: 139, size: 'L', panel: 'OLED', hz: 120, nits: 2000, power: 1.0, desc: '1290p · 1–120 Hz LTPO' },
+  { id: 'dp-l-144', cat: 'display', name: '6.7" Gaming OLED 144Hz', price: 159, size: 'L', panel: 'OLED', hz: 144, nits: 1800, power: 1.15, lvl: 2, desc: '1440p · 144 Hz · 720 Hz touch' },
   { id: 'dp-l-lcd', cat: 'display', name: '6.7" IPS LCD 90Hz', price: 49, size: 'L', panel: 'LCD', hz: 90, nits: 550, power: 1.3, desc: '1080p · 90 Hz' },
 
   { id: 'bd-lite', cat: 'board', name: 'Snapcore 4 Lite', price: 59, perf: 100, power: 1.6, ram: 4, storage: 64, modem: '4G', desc: '4 GB RAM · 64 GB · 4G' },
   { id: 'bd-mid', cat: 'board', name: 'Dimension 8050', price: 129, perf: 210, power: 1.9, ram: 8, storage: 256, modem: '5G', desc: '8 GB RAM · 256 GB · 5G' },
+  { id: 'bd-game', cat: 'board', name: 'Snapcore 8 Elite Gaming', price: 299, perf: 420, power: 2.6, ram: 24, storage: 1024, modem: '5G', lvl: 3, desc: '24 GB · 1 TB · vapour chamber' },
   { id: 'bd-flag', cat: 'board', name: 'Snapcore 8 Elite', price: 249, perf: 380, power: 2.3, ram: 16, storage: 512, modem: '5G', desc: '16 GB RAM · 512 GB · 5G' },
 
   { id: 'bt-s-3200', cat: 'battery', name: 'Li-ion 3200 mAh', price: 15, size: 'S', mah: 3200, desc: 'Fits 6.1" frames' },
   { id: 'bt-s-4000', cat: 'battery', name: 'Si-C 4000 mAh', price: 32, size: 'S', mah: 4000, desc: 'High density · fits 6.1"' },
   { id: 'bt-l-5000', cat: 'battery', name: 'Li-ion 5000 mAh', price: 25, size: 'L', mah: 5000, desc: 'Fits 6.7" frames' },
+  { id: 'bt-l-6000', cat: 'battery', name: 'Si-C 6000 mAh', price: 59, size: 'L', mah: 6000, lvl: 2, desc: 'Huge capacity · fits 6.7"' },
   { id: 'bt-l-5500', cat: 'battery', name: 'Si-C 5500 mAh', price: 45, size: 'L', mah: 5500, desc: 'High density · fits 6.7"' },
 
   { id: 'cam-single', cat: 'camera', name: 'Single 50MP', price: 25, lenses: 1, mp: 50, camScore: 70, desc: '50 MP main' },
@@ -43,6 +46,7 @@ export const PHONE_PARTS = [
   { id: 'bk-glass-blk', cat: 'back', name: 'Glass Back – Obsidian', price: 19, color: 0x111316, desc: 'Frosted glass' },
   { id: 'bk-glass-blue', cat: 'back', name: 'Glass Back – Ocean', price: 19, color: 0x23466e, desc: 'Frosted glass' },
   { id: 'bk-glass-sand', cat: 'back', name: 'Glass Back – Sand', price: 19, color: 0xcdbb9b, desc: 'Frosted glass' },
+  { id: 'bk-carbon', cat: 'back', name: 'Carbon Fibre Back', price: 39, color: 0x1d1f22, lvl: 2, desc: 'Woven carbon · premium' },
   { id: 'bk-glass-mint', cat: 'back', name: 'Glass Back – Mint', price: 19, color: 0x8fc9b0, desc: 'Frosted glass' },
 ];
 

@@ -55,9 +55,10 @@ export function caseModel(part) {
   // front fans
   const fans = part.fans || 2;
   for (let i = 0; i < fans; i++) {
-    const f = fan(12, 2.5, part.color === 0xdedfe2 ? M.plasticWhite : M.plasticBlack, part.color === 0xdedfe2 ? M.plasticWhite : M.plasticBlack, part.rgb ? 0x55aaff : null);
+    const many = fans > 3;
+    const f = fan(many ? 10 : 12, 2.5, part.color === 0xdedfe2 ? M.plasticWhite : M.plasticBlack, part.color === 0xdedfe2 ? M.plasticWhite : M.plasticBlack, part.rgb ? 0x55aaff : null);
     f.rotation.y = Math.PI;
-    f.position.set(0, 9 + i * 12.8 + (fans === 2 ? 6 : 0), d / 2 - 2);
+    f.position.set(0, many ? 7.5 + i * 10.4 : 9 + i * 12.8 + (fans === 2 ? 6 : 0), d / 2 - 2);
     g.add(f);
     g.userData.fans.push(f);
   }
@@ -358,6 +359,133 @@ export function monitorModel() {
   const ctx = screen.ctx;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1024, 576);
   screen.texture.needsUpdate = true;
+  return g;
+}
+
+// ---------------- Drive cage (bottom front of the case) ----------------
+export const CAGE = { x: -1, z: 12, bays: [1.9, 5.1] };
+export function driveCageModel(part) {
+  const g = new THREE.Group();
+  const m = colorMat(part.color === 0xdedfe2 ? 0xcfd0d3 : 0x1c1e22, 0.45, 0.6);
+  g.add(at(box(15, 0.2, 10.6, m), CAGE.x, 0.5, CAGE.z));
+  g.add(at(box(15, 0.2, 10.6, m), CAGE.x, 7.0, CAGE.z));
+  g.add(at(box(0.2, 6.6, 10.6, m), CAGE.x + 7.4, 3.7, CAGE.z));
+  for (const y of CAGE.bays) g.add(at(box(0.6, 0.15, 10.6, M.steel), CAGE.x + 7.1, y - 1.35, CAGE.z));
+  return g;
+}
+
+// ---------------- SATA drives (lying along x) ----------------
+export function hddModel(part) {
+  const g = new THREE.Group();
+  if (part.kind === 'hdd') {
+    g.add(at(box(14.7, 2.6, 10.2, colorMat(0x8d9096, 0.35, 0.85), 0.15), 0, 0, 0));
+    g.add(at(topTextured(9, 0.05, 6, labelTexture(`${part.name.toUpperCase()}\n${part.size / 1000} TB`, '#e9e9e6', '#1a1a1a', 512, 256, 'bold 42px sans-serif'), M.plasticWhite), 1, 1.32, 0));
+    g.add(at(box(0.2, 2.2, 10, colorMat(0x0c5f2d, 0.6)), -7.4, -0.1, 0));
+  } else {
+    g.add(at(box(10, 0.7, 7, colorMat(0x26282d, 0.35, 0.7), 0.12), 2.35, -0.95, 0));
+    g.add(decal(labelTexture(part.name.toUpperCase(), '#26282d', '#7fd6ff', 512, 128, 'bold 38px sans-serif'), 7, 1.75, [2.35, -0.59, 0], [0, 1, 0], [1, 0, 0]));
+  }
+  // SATA data + power sockets on the -x end
+  g.userData.sockets = { data: new THREE.Vector3(-7.6, 0.4, -2.4), power: new THREE.Vector3(-7.6, 0.4, 1.8) };
+  return g;
+}
+
+// ---------------- AIO liquid cooler ----------------
+export function pumpModel(part) {
+  const g = new THREE.Group();
+  g.add(at(box(5.6, 1, 5.6, M.copper, 0.2), 0, 0.9, 0));
+  g.add(at(cyl(3, 3, 2.8, colorMat(0x111215, 0.35, 0.5), 32), 0, 2.8, 0));
+  const ring = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x44aaff, emissiveIntensity: 0 });
+  const r = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.18, 8, 40), ring);
+  r.rotation.x = Math.PI / 2; r.position.y = 4.25;
+  g.add(r);
+  g.add(at(cyl(2.2, 2.2, 0.06, M.glossBlack, 32), 0, 4.22, 0));
+  g.add(decal(labelTexture('HYDRA', '#0c0c0e', '#9fd3ff', 256, 128, 'bold 64px sans-serif'), 2.8, 1.4, [0, 4.26, 0], [0, 1, 0], [0, 0, -1]));
+  // tube fittings (towards board top = -x in board frame)
+  for (const z of [-1, 1]) g.add(at(cyl(0.45, 0.45, 1.4, M.plasticBlack, 12), -3.2, 3.2, z, 0, 0, Math.PI / 2));
+  g.userData.rgb = [ring];
+  g.userData.fanPos = new THREE.Vector3(1.5, 2.2, 3.1);
+  g.userData.tubes = [new THREE.Vector3(-3.9, 3.2, -1), new THREE.Vector3(-3.9, 3.2, 1)];
+  return g;
+}
+
+export function radiatorModel(part) {
+  // lies under the top panel; local: +z along length, fans hanging below (-y)
+  const g = new THREE.Group();
+  const L = part.rad / 10 + 3;
+  g.add(at(box(12.4, 2.7, L - 3, M.aluDark), 0, 0, 0));
+  const fin = colorMat(0x26282c, 0.5, 0.8);
+  for (let i = 0; i < 40; i++) g.add(at(box(12.2, 2.4, 0.05, fin), 0, 0, -(L - 3) / 2 + 0.2 + i * (L - 3.4) / 40));
+  g.add(at(box(12.8, 3, 1.5, M.aluDark, 0.2), 0, 0, -L / 2 + 0.75));
+  g.add(at(box(12.8, 3, 1.5, M.aluDark, 0.2), 0, 0, L / 2 - 0.75));
+  const fans = [];
+  const n = part.rad / 120;
+  for (let i = 0; i < n; i++) {
+    const f = fan(12, 2.5, M.plasticBlack, M.plasticBlack, part.rgb ? 0x44aaff : null);
+    f.rotation.x = Math.PI / 2;
+    f.position.set(0, -2.7, -(n - 1) * 6.3 + i * 12.6);
+    g.add(f); fans.push(f);
+  }
+  g.userData.fans = fans;
+  g.userData.tubes = [new THREE.Vector3(-4, -1, L / 2 - 1), new THREE.Vector3(-1.8, -1, L / 2 - 1)];
+  g.userData.fanPlug = new THREE.Vector3(-5.5, -3.8, (n - 1) * 6.3);
+  return g;
+}
+
+export function topFanModel(part) {
+  const g = new THREE.Group();
+  const f = fan(12, 2.5, M.plasticBlack, M.plasticBlack, part.rgb ? 0xff4fd8 : null);
+  f.rotation.x = Math.PI / 2;
+  f.position.y = -1.3;
+  g.add(f);
+  g.userData.fans = [f];
+  return g;
+}
+
+// ---------------- Wi-Fi card (board frame like the GPU) ----------------
+export function wifiCardModel() {
+  const g = new THREE.Group();
+  g.add(at(box(0.12, 4.6, 6, colorMat(0x123a68, 0.5)), 0, 2.6, -3.9));
+  g.add(at(box(0.16, 0.6, 2.5, M.gold), 0, 0.3, -4.8));
+  g.add(at(topTextured(0.5, 1.6, 1.6, chipTexture('WiFi6', ''), M.plasticBlack), 0.3, 2.8, -3.4, 0, 0, -Math.PI / 2));
+  g.add(at(box(1.6, 5.6, 0.12, M.steelLight), 0.5, 3, -6.95));
+  for (const y of [1.6, 4.4]) {
+    g.add(at(cyl(0.3, 0.3, 1.3, M.gold, 10), 0.9, y, -7.6, Math.PI / 2, 0, 0));
+    g.add(at(cyl(0.35, 0.25, 7, M.plasticBlack, 10), 0.9, y, -11.6, Math.PI / 2, 0, 0));
+  }
+  return g;
+}
+
+// ---------------- USB installer stick (sticks out of the rear IO, along -z) ----------------
+export function usbStickModel() {
+  const g = new THREE.Group();
+  g.add(at(box(1.2, 0.45, 1.3, M.steelLight), 0, 0, -0.65));
+  g.add(at(box(1.8, 0.8, 4.5, colorMat(0xd23d3d, 0.4), 0.2), 0, 0, -3.5));
+  g.add(decal(labelTexture('E-OS', '#d23d3d', '#ffffff', 256, 64, 'bold 44px sans-serif'), 2.8, 0.7, [0, 0.41, -3.6], [0, 1, 0], [1, 0, 0]));
+  return g;
+}
+
+// ---------------- Dust bunnies & cable ties ----------------
+export function dustModel(w = 6, d = 6, seed = 1) {
+  const g = new THREE.Group();
+  const dustMat = new THREE.MeshStandardMaterial({ color: 0x6f685e, roughness: 1, metalness: 0, transparent: true, opacity: 0.85 });
+  let s = seed * 9301;
+  const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  for (let i = 0; i < 9; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.6 + rnd() * 0.9, 6, 4), dustMat);
+    m.scale.y = 0.35;
+    m.position.set((rnd() - 0.5) * w, 0, (rnd() - 0.5) * d);
+    g.add(m);
+  }
+  return g;
+}
+
+export function cableTieModel() {
+  const g = new THREE.Group();
+  const t = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 6, 18), M.plasticBlack);
+  t.rotation.y = Math.PI / 2;
+  g.add(t);
+  g.add(at(box(0.35, 0.5, 0.5, M.plasticBlack), 0, 1.15, 0));
   return g;
 }
 

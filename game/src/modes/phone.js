@@ -6,6 +6,8 @@ import * as PH from '../models/phoneModels.js';
 import { M, colorMat, box, at } from '../core/kit.js';
 import { sfx } from '../core/audio.js';
 import { toast } from '../ui/ui.js';
+import { PhoneOS } from '../os/phoneos.js';
+import { unlock, isUnlocked } from '../core/progress.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ICONS = { display: '▯', board: '▦', battery: '🔋', camera: '◎', speaker: '♪', port: '⌁', back: '▭' };
@@ -13,13 +15,45 @@ const FLEX = () => colorMat(0xc8862e, 0.45, 0.1);
 
 export function openPhoneShop(app, job) {
   partsShop(app, {
-    title: 'Phone Lab', categories: PHONE_CATEGORIES, parts: PHONE_PARTS, job, compat: phoneCompat,
+    title: 'Phone Lab', categories: PHONE_CATEGORIES, parts: PHONE_PARTS, job, compat: phoneCompat, isUnlocked,
     onStart: (sel) => app.startMode(new PhoneMode(app, { job, selection: sel, title: 'Phone Lab' })),
   });
 }
 
 export class PhoneMode extends AssemblyMode {
   get autoOrder() { return ['display', 'board', 'camera', 'battery', 'speaker', 'port', 'back']; }
+  get tools() { return ['hand', 'screwdriver', 'spudger', 'multimeter', 'strap']; }
+  get esdCats() { return ['board', 'display', 'camera']; }
+
+  // Connecting a flex while the battery is plugged in can short the board.
+  beforeCable(def) {
+    if (def.id === 'bat' || !this.cableConnected('bat')) return true;
+    const b = this.firstInstalled('board');
+    sfx.pop();
+    toast('⚡ Spark! Always connect the battery LAST (and disconnect it first).', 'error', 4200);
+    this.app.shake();
+    if (b && Math.random() < 0.5) b.item.damaged = true;
+    return true;
+  }
+
+  measure(inst) {
+    const c = inst.part.cat;
+    if (c === 'battery') return `Battery: ${(3.82 + Math.random() * 0.06).toFixed(2)} V — charged.`;
+    if (c === 'board') return inst.item.damaged ? 'VBAT rail shorted to ground (0.2 Ω) — the board is fried.' : 'VBAT rail: no short. Board OK.';
+    if (c === 'display' || c === 'camera') return inst.item.damaged ? 'Flex connector shows a short — this part is dead.' : 'Flex lines: no shorts.';
+    return 'Nothing to measure here.';
+  }
+
+  canDeliver() { return !!this.tests.booted && !this.poweredOn; }
+
+  reportLines() {
+    const t = this.tests;
+    return [['Booted', t.booted ? 'yes' : 'no', t.booted ? 'ok' : 'bad'], ['E-Bench', t.bench ? t.bench.toLocaleString() : 'not run'],
+      ['Battery life', `${t.hours || 0} h`], ['Camera', t.camera ? 'tested ✔' : 'not tested'], ['Neon Drift', t.gameFps ? `${t.gameFps} FPS` : 'not played'],
+      ['Sealed', t.sealed ? 'yes' : 'no', t.sealed ? 'ok' : 'bad']];
+  }
+
+  bonusQuality() { return !!(this.tests.sealed && this.tests.camera && this.tests.speaker); }
 
   buildBase() {
     const fr = this.sel.frame;
@@ -197,9 +231,9 @@ export class PhoneMode extends AssemblyMode {
     L.push({ label: 'Install & screw speaker', done: !!i('speaker') && this.secured(i('speaker')) });
     L.push({ label: 'Install & screw USB-C port', done: !!i('port') && this.secured(i('port')) });
     L.push({ label: 'Connect display flex', done: this.cableConnected('disp') });
-    L.push({ label: 'Connect battery', done: this.cableConnected('bat') });
     L.push({ label: 'Connect camera flex', done: this.cableConnected('cam') });
     L.push({ label: 'Connect charge-port flex', done: this.cableConnected('port') });
+    L.push({ label: 'Connect battery (always LAST!)', done: this.cableConnected('bat') });
     L.push({ label: 'Fit & screw connector shield', done: !!this.flags.shield && this.secured(i('board')) });
     L.push({ label: 'Apply adhesive gasket', done: !!this.flags.adhesive });
     L.push({ label: 'Back glass', done: !!i('back') });
@@ -223,9 +257,12 @@ export class PhoneMode extends AssemblyMode {
     const has = (c) => this.firstInstalled(c);
     const disp = has('display');
     const stats = phoneStats(s);
-    if (!has('battery') || !this.cableConnected('bat')) {
+    const board = has('board');
+    if (!has('battery') || !this.cableConnected('bat') || !board || board.item.damaged) {
       await wait(700);
-      return { booted: false, hours: 0, lines: [['Power button', 'Nothing happens', 'bad'], ['Diagnosis', has('battery') ? 'Battery connector not plugged into the board' : 'No battery installed', 'bad']] };
+      sfx.error();
+      toast(!has('battery') ? 'Nothing happens — no battery installed.' : !this.cableConnected('bat') ? 'Nothing happens — the battery connector is not plugged into the board.' : !board ? 'No logic board!' : 'Nothing happens… measure the board with the 📟 multimeter.', 'error', 4000);
+      return;
     }
     // flip the phone over to look at the screen
     this.flipped = true;
@@ -237,9 +274,12 @@ export class PhoneMode extends AssemblyMode {
     sfx.boot();
     const lines = [];
     const scr = disp && disp.obj.userData.screenMat;
-    if (!this.cableConnected('disp')) {
+    if (!this.cableConnected('disp') || disp.item.damaged) {
       await wait(1200);
-      return { booted: false, hours: 0, lines: [['Vibration', 'Phone buzzes on…', 'ok'], ['Display', 'Stays black — display flex not connected', 'bad']] };
+      sfx.error();
+      toast(disp.item.damaged ? 'The phone vibrates but the screen stays black. Is the display dead?' : 'The phone vibrates but the screen stays black — display flex not connected.', 'error', 4200);
+      await wait(1500);
+      return;
     }
     scr.emissiveIntensity = 1;
     const accent = '#' + (s.back ? s.back.color : 0x3fb6ff).toString(16).padStart(6, '0');
@@ -251,51 +291,21 @@ export class PhoneMode extends AssemblyMode {
       c.font = '28px sans-serif'; c.fillStyle = '#8899aa'; c.fillText('powered by E-OS', W / 2, H - 80);
     });
     await wait(1400);
-    const camOk = this.cableConnected('cam');
+    const camOk = this.cableConnected('cam') && !(has('camera') && has('camera').item.damaged);
     const portOk = this.cableConnected('port');
     const spk = has('speaker');
-    const sealed = has('back');
-    // benchmark screen
-    for (let i = 0; i <= 12; i++) {
-      const k = i / 12;
-      this.drawScreen((c, W, H) => {
-        const g = c.createLinearGradient(0, 0, 0, H);
-        g.addColorStop(0, '#0d1b2a'); g.addColorStop(1, accent);
-        c.fillStyle = g; c.fillRect(0, 0, W, H);
-        c.fillStyle = '#fff'; c.textAlign = 'center';
-        c.font = 'bold 34px sans-serif'; c.fillText('E-Bench', W / 2, 170);
-        c.font = 'bold 72px sans-serif'; c.fillText(Math.round(stats.score * k).toLocaleString(), W / 2, 480);
-        c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(80, 560, W - 160, 16);
-        c.fillStyle = '#fff'; c.fillRect(80, 560, (W - 160) * k, 16);
-        c.font = '26px sans-serif'; c.fillText(k < 1 ? 'Running CPU · GPU · Memory tests…' : 'Complete', W / 2, 640);
-      });
-      await wait(110);
-    }
+    const sealed = !!has('back');
+    const t = this.tests;
+    t.booted = true; t.hours = stats.hours; t.sealed = sealed; t.score = stats.score;
+    unlock('phone');
+    this.renderDeliver();
+    const accentCss = accent;
+    this.drawScreen((c, W, H) => { const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#16263a'); g.addColorStop(1, accentCss); c.fillStyle = g; c.fillRect(0, 0, W, H); });
     sfx.success();
-    // home screen
-    this.drawScreen((c, W, H) => {
-      const g = c.createLinearGradient(0, 0, W, H);
-      g.addColorStop(0, '#16263a'); g.addColorStop(1, accent);
-      c.fillStyle = g; c.fillRect(0, 0, W, H);
-      c.fillStyle = '#fff'; c.textAlign = 'center';
-      c.font = '200 120px sans-serif'; c.fillText('12:45', W / 2, 250);
-      c.font = '28px sans-serif'; c.fillText(`${s.board.modem}  ·  ${Math.min(100, Math.round(stats.hours * 6))}%`, W / 2, 300);
-      const colors = ['#ff5d5d', '#ffc23f', '#4be08a', '#3fb6ff', '#b07dff', '#ff7ad9', '#62e0e0', '#f0f0f0'];
-      for (let i = 0; i < 16; i++) {
-        const x = 70 + (i % 4) * 124, y = 420 + Math.floor(i / 4) * 130;
-        c.fillStyle = colors[i % colors.length]; c.beginPath(); c.roundRect ? c.roundRect(x - 40, y - 40, 80, 80, 20) : c.rect(x - 40, y - 40, 80, 80); c.fill();
-      }
-      c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillRect(W / 2 - 70, H - 30, 140, 8);
-    });
-    lines.push(['Boot', 'E-OS started', 'ok']);
-    lines.push(['E-Bench score', stats.score.toLocaleString(), 'big']);
-    lines.push(['Screen-on time', `${stats.hours} h`]);
-    lines.push(['Camera', camOk ? `${s.camera.mp} MP · ${s.camera.lenses} lens${s.camera.lenses > 1 ? 'es' : ''}` : 'Camera failed — flex not connected', camOk ? '' : 'bad']);
-    lines.push(['Charging', portOk ? `${s.port.watts} W` : 'Not charging — port flex not connected', portOk ? '' : 'bad']);
-    lines.push(['Speaker', spk ? (s.speaker.stereo ? 'Stereo' : 'Mono') : 'No sound', spk ? '' : 'bad']);
-    if (!sealed) lines.push(['Back cover', 'Missing — not water resistant', 'bad']);
-    const allGood = camOk && portOk && spk && sealed;
-    return { booted: allGood, hours: stats.hours, score: stats.score, lines };
+    const os = new PhoneOS({ sel: s, stats, cam: camOk, port: portOk, speaker: !!spk, sealed, tests: t, accent, onGame: (sc) => { if (sc >= 1500) unlock('neon'); } });
+    this.stage.setPaused(true);
+    await os.run();
+    this.stage.setPaused(false);
   }
 
   onPowerOff() {

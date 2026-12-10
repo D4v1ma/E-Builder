@@ -6,6 +6,9 @@ const defaults = () => ({
   rep: 0,
   completed: {},
   builds: 0,
+  xp: 0,
+  ach: {},
+  stats: {},
   settings: { quality: null, sound: true, tutorial: true },
 });
 
