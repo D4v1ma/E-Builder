@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Optional release signing: create android/keystore.properties with
+// storeFile, storePassword, keyAlias, keyPassword. Without it, release builds
+// are signed with the debug key so the APK is still installable.
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) keystoreProps.load(new FileInputStream(keystorePropsFile))
+
+android {
+    namespace 'com.ebuilder.game'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.ebuilder.game'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystorePropsFile.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    // The game is built by Vite into a single self-contained index.html.
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets', '../../game/dist']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "E-Builder-${variant.versionName}-${variant.buildType.name}.apk"
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
+
+tasks.register('checkWebBuild') {
+    doLast {
+        if (!file('../../game/dist/index.html').exists()) {
+            throw new GradleException('Game not built. Run `npm ci && npm run build` in game/ first.')
+        }
+    }
+}
+preBuild.dependsOn checkWebBuild

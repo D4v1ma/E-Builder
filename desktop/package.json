@@ -1,0 +1,73 @@
+{
+  "name": "e-builder",
+  "productName": "E-Builder",
+  "version": "1.0.0",
+  "description": "E-Builder: PC, phone and electronics building simulator",
+  "author": "E-Builder",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "copy-game": "node scripts/copy-game.cjs",
+    "start": "npm run copy-game && electron .",
+    "dist:win": "npm run copy-game && electron-builder --publish never --win --x64",
+    "dist:linux": "npm run copy-game && electron-builder --publish never --linux --x64",
+    "dist:mac": "npm run copy-game && electron-builder --publish never --mac",
+    "dist": "npm run copy-game && electron-builder --publish never"
+  },
+  "build": {
+    "appId": "com.ebuilder.game",
+    "productName": "E-Builder",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "app/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "E-Builder-${version}-win-x64-portable.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Game",
+      "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.simulation-games",
+      "icon": "build/icon.png"
+    },
+    "artifactName": "E-Builder-${version}-${os}-${arch}.${ext}",
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  }
+}
