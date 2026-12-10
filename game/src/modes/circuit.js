@@ -7,9 +7,13 @@ import { topTextured, colorMat, marker, M } from '../core/kit.js';
 import { boardTexture } from '../core/textures.js';
 import { sfx, buzz } from '../core/audio.js';
 import { h, mount, clearUI, toast, modal, money } from '../ui/ui.js';
+import { addXp, unlock } from '../core/progress.js';
+import { confetti } from '../core/fx.js';
 
 const COLS = 12, ROWS = 8, P = 2.5, TOP = 0.9;
 const POT_LEVELS = [0.05, 0.1, 0.25, 0.5, 1.0];
+const TIMER_HZ = [0.5, 1, 2, 4];
+const DT = 1 / 15;
 const WIRE_COLORS = [0xd23b3b, 0x2a2a2a, 0x2f7fd8, 0x2fae5a, 0xe8c43a, 0xe07a2a, 0xeeeeee];
 
 const LED_COLORS = { red: 0xff2a2a, green: 0x2aff5a, blue: 0x3a7bff, yellow: 0xffd42a };
@@ -30,6 +34,14 @@ export const TYPES = {
   buzzer: { label: 'Buzzer', icon: '🔊', min: 1, max: 2, polar: true, el: { kind: 'D', Vf: 1.5, Ron: 350 } },
   motor: { label: 'DC motor', icon: '⚙', min: 1, max: 3, el: { kind: 'R', R: 12 } },
   lamp: { label: 'Lamp', icon: '💡', min: 1, max: 2, el: { kind: 'R', R: 25 } },
+  diode: { label: 'Diode', icon: '▷', min: 1, max: 3, polar: true, el: { kind: 'D', Vf: 0.7, Ron: 1 } },
+  cap: { label: '470 µF cap', icon: '🥫', min: 1, max: 2, polar: true },
+  npn: { label: 'NPN transistor', icon: '⫛', min: 2, max: 2, pins3: 'C · B · E' },
+  timer: { label: '555 blinker', icon: '⏱', min: 2, max: 2, pins3: '+ · OUT · −' },
+  ldr: { label: 'Light sensor', icon: '☀', min: 1, max: 2 },
+  solar: { label: 'Solar cell 5V', icon: '🔆', min: 2, max: 3, polar: true },
+  fuse: { label: 'Fuse 250 mA', icon: '⧟', min: 1, max: 2 },
+  button: { label: 'Push button', icon: '🔘', min: 1, max: 2 },
 };
 
 const anyLit = (st, color) => st.comps.some((c) => c.def.led && (!color || c.def.led === color) && c.lit);
@@ -49,6 +61,21 @@ export const MISSIONS = [
   { id: 'c-alarm', title: 'Door Alarm', reward: 100,
     brief: 'Make a buzzer sound only while a switch is closed (the "door contact").',
     goal: 'Buzzer sounds only with switch closed', check: (st, alt) => st.comps.some((c) => c.type === 'buzzer' && c.active) && st.comps.some((c) => c.type === 'sw') && !alt({ switches: false }).comps.some((c) => c.type === 'buzzer' && c.active) },
+  { id: 'c-night', title: 'Night Light', reward: 140,
+    brief: 'Make an LED turn ON when the room goes dark. Use the light sensor (LDR) and an NPN transistor as a switch: 10 kΩ from + to the base, LDR from base to −, LED + resistor into the collector. Toggle the room lights with 💡.',
+    goal: 'LED on in the dark, off in the light', check: (st, alt) => st.comps.some((c) => c.type === 'ldr') && anyLit(alt({ dark: true })) && !anyLit(alt({ dark: false })) },
+  { id: 'c-blink', title: 'Blinker', reward: 140,
+    brief: 'Use the 555 timer module to blink an LED. Power the module (+ and −) from the 9V battery and drive an LED + resistor from OUT. Tap the module to change the speed.',
+    goal: 'LED blinking from the 555', check: (st, alt) => st.comps.some((c) => c.type === 'timer') && anyLit(alt({ timer: true })) && !anyLit(alt({ timer: false })) },
+  { id: 'c-fade', title: 'Fade Out', reward: 150,
+    brief: 'Make an LED glow on after its switch is opened. A capacitor stores charge (470 µF, mind the + leg!) and releases it slowly through a resistor and the LED.',
+    goal: 'LED glowing with the switch open', check: (st) => st.comps.some((c) => c.type === 'cap') && st.comps.some((c) => c.type === 'sw') && st.comps.filter((c) => c.type === 'sw').every((c) => !c.on) && anyLit(st) && !st.comps.some((c) => c.type.startsWith('bat') && Math.abs(c.I) > 0.0005) },
+  { id: 'c-solar', title: 'Solar Power', reward: 120,
+    brief: 'Light an LED using only the solar cell — no batteries allowed. It only works while the room lights are on!',
+    goal: 'LED lit by solar power', check: (st) => st.comps.some((c) => c.type === 'solar') && !st.comps.some((c) => c.type.startsWith('bat')) && anyLit(st) },
+  { id: 'c-fuse', title: 'Blow a Fuse', reward: 120,
+    brief: 'Fuses protect circuits from short circuits. Put the fuse in series with the battery, then make a short (a wire straight across). The fuse should blow — not the battery!',
+    goal: 'Fuse blown by a short', check: (st) => st.comps.some((c) => c.type === 'fuse' && c.burnt) },
   { id: 'c-free', title: 'Sandbox', reward: 0, brief: 'Free experimentation with every component. Try burning an LED on purpose!', goal: null, check: null },
 ];
 
@@ -67,10 +94,13 @@ export class CircuitMode {
     this.metered = null;
     this.root = new THREE.Group();
     this.done = !!app.save.completed[mission.id];
+    this.dark = false;
+    this.acc = 0;
   }
 
   start() {
     this.stage.world.add(this.root);
+    this.baseExposure = this.stage.renderer.toneMappingExposure;
     const board = topTextured(COLS * P + 1, 0.6, ROWS * P + 1, boardTexture(COLS, ROWS), colorMat(0x9c9684, 0.7), { roughness: 0.85 });
     board.position.y = 0.6;
     this.root.add(board);
@@ -115,6 +145,7 @@ export class CircuitMode {
         h('div', { class: 'title' }, h('b', {}, 'Electronics Bench'), h('span', {}, this.mission.title + (this.mission.reward ? ` · Reward ${money(this.mission.reward)}` : ''))),
         h('button', { class: 'icon-btn', title: 'Mission', onClick: () => modal(this.mission.title, this.mission.brief) }, '?'),
         h('button', { class: 'icon-btn', title: 'Reset camera', onClick: () => this.resetView() }, '⌖'),
+        h('button', { class: 'icon-btn', id: 'lights', title: 'Room lights', onClick: () => this.toggleLights() }, '💡'),
         h('button', { class: 'icon-btn', title: 'Clear board', onClick: () => this.clearBoard() }, '⟲'),
       ),
       h('div', { class: 'readout', id: 'readout' }),
@@ -126,6 +157,15 @@ export class CircuitMode {
     for (const [id, t] of Object.entries(TYPES)) tray.append(mk(id, t.icon, t.label));
     this.setTool('cursor');
     if (!this.done) setTimeout(() => modal(this.mission.title, `<p>${this.mission.brief}</p><p class="muted">Pick a component, then tap two holes. For polarised parts (batteries, LEDs, buzzer) the <b>first</b> hole is <b>+</b>. Tap a switch to flip it.</p>`, [{ label: 'Start', kind: 'primary' }]), 300);
+  }
+
+  toggleLights() {
+    this.dark = !this.dark;
+    sfx.click();
+    this.stage.renderer.toneMappingExposure = this.dark ? 0.3 : this.baseExposure;
+    document.getElementById('lights').classList.toggle('off', this.dark);
+    toast(this.dark ? '🌙 Lights off' : '💡 Lights on', 'info', 1200);
+    this.simulate();
   }
 
   setTool(id) {
@@ -142,14 +182,19 @@ export class CircuitMode {
     el.innerHTML = '';
     if (this.mission.goal) el.append(h('div', { class: 'goal' }, 'Goal: ', h('span', { class: this.goalMet ? 'ok' : '' }, (this.goalMet ? '✔ ' : '') + this.mission.goal)));
     const t = this.tool;
-    let hint = 'Tap switches to flip them, pots to turn them.';
+    let hint = 'Tap switches, buttons, pots and the 555 module to use them.';
     if (t === 'meter') hint = 'Tap a component to measure it.';
     else if (t === 'delete') hint = 'Tap a component to remove it.';
-    else if (t) hint = this.pending ? 'Now tap the second hole (blue dots are valid).' : (TYPES[t].polar ? 'Tap the + hole first.' : 'Tap the first hole.');
+    else if (t) hint = this.pending ? 'Now tap the end hole (blue dots are valid).' : TYPES[t].pins3 ? `3 pins in a row: ${TYPES[t].pins3}. Tap the first pin.` : (TYPES[t].polar ? 'Tap the + hole first.' : 'Tap the first hole.');
     el.append(h('div', { class: 'muted' }, hint));
     if (this.metered && this.comps.includes(this.metered)) {
       const c = this.metered;
-      el.append(h('div', {}, h('b', {}, c.def.label), ` · ${fmtSI(c.Vd || 0, 'V')} · ${fmtSI(Math.abs(c.I || 0), 'A')}`, c.burnt ? h('span', { style: { color: '#ff5d5d' } }, ' · BURNT') : null));
+      let extra = '';
+      if (c.type === 'npn') extra = ` · Ib ${fmtSI(c.Ib || 0, 'A')} · Ic ${fmtSI(Math.max(0, c.I || 0), 'A')}`;
+      else if (c.type === 'timer') extra = ` · ${TIMER_HZ[c.level % 4]} Hz · OUT ${c.state ? 'HIGH' : 'low'} · VCC ${fmtSI(c.vcc || 0, 'V')}`;
+      else if (c.type === 'ldr') extra = ` · ${this.dark ? '200 kΩ (dark)' : '300 Ω (light)'}`;
+      else if (c.type === 'cap') extra = ` · charge ${fmtSI(c.vc || 0, 'V')}`;
+      el.append(h('div', {}, h('b', {}, c.def.label), ` · ${fmtSI(c.Vd || 0, 'V')} · ${fmtSI(Math.abs(c.I || 0), 'A')}${extra}`, c.burnt ? h('span', { style: { color: '#ff5d5d' } }, c.type === 'fuse' ? ' · BLOWN' : ' · BURNT') : null));
     }
     if (this.shorted) el.append(h('div', { style: { color: '#ff5d5d' } }, '⚠ Short circuit — battery overheating!'));
   }
@@ -183,6 +228,8 @@ export class CircuitMode {
       if (this.tool === 'delete') { this.removeComp(c); return; }
       if (this.tool === 'meter' || !this.tool) {
         if (!this.tool && c.type === 'sw') { c.on = !c.on; c.obj.userData.setOn(c.on); sfx.click(); this.simulate(); }
+        else if (!this.tool && c.type === 'button') { c.on = true; c.pressedUntil = performance.now() + 1200; c.obj.userData.setOn(true); sfx.click(); this.simulate(); }
+        else if (!this.tool && c.type === 'timer') { c.level = (c.level + 1) % TIMER_HZ.length; sfx.click(); toast(`555 speed: ${TIMER_HZ[c.level]} Hz`, 'info', 1200); }
         else if (!this.tool && c.type === 'pot') { c.level = (c.level + 1) % POT_LEVELS.length; c.obj.userData.knob.rotation.y = -POT_LEVELS[c.level] * 4.5; sfx.click(); this.simulate(); }
         this.metered = c;
         this.renderReadout();
@@ -231,10 +278,19 @@ export class CircuitMode {
     else if (type === 'motor') obj = CM.motorModel(len);
     else if (type === 'lamp') obj = CM.lampModel(len);
     else if (type === 'pot') obj = CM.potModel(len);
+    else if (type === 'diode') obj = CM.diodeModel(len);
+    else if (type === 'cap') obj = CM.capacitorModel(len);
+    else if (type === 'npn') obj = CM.transistorModel(len);
+    else if (type === 'timer') obj = CM.timerModel(len);
+    else if (type === 'ldr') obj = CM.ldrModel(len);
+    else if (type === 'solar') obj = CM.solarModel(len);
+    else if (type === 'fuse') obj = CM.fuseModel(len);
+    else if (type === 'button') obj = CM.buttonModel(len);
     obj.position.copy(pa);
     obj.rotation.y = -Math.atan2(pb.z - pa.z, pb.x - pa.x);
     this.root.add(obj);
-    const comp = { id: uid++, type, def, a, b, obj, on: false, level: 2, burnt: false, I: 0, Vd: 0 };
+    const comp = { id: uid++, type, def, a, b, obj, on: false, level: type === 'timer' ? 1 : 2, burnt: false, I: 0, Vd: 0, vc: 0, state: false, t: 0, vcc: 0 };
+    if (def.pins3) comp.m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     if (type === 'sw') obj.userData.setOn(false);
     if (type === 'pot') obj.userData.knob.rotation.y = -POT_LEVELS[2] * 4.5;
     this.stage.addPickable(obj, { type: 'comp', comp });
@@ -268,23 +324,48 @@ export class CircuitMode {
   }
 
   // ---------- simulation ----------
-  elementFor(c, override = {}) {
-    const base = { a: key(c.a), b: key(c.b) };
-    if (c.type === 'wire') return { ...base, kind: 'R', R: 0.01 };
-    if (c.type === 'sw') return { ...base, kind: 'R', R: 0.02, open: override.switches === false ? true : !c.on };
-    if (c.type === 'pot') return { ...base, kind: 'R', R: Math.max(50, 1000 * POT_LEVELS[c.level]) };
-    if (c.def.ohms) return { ...base, kind: 'R', R: c.def.ohms, open: c.burnt };
-    return { ...base, ...c.def.el, open: c.burnt };
+  /** Elements for one component. The first element carries the component's reported current. */
+  elementsFor(c, override = {}, base0 = 0) {
+    const A = key(c.a), B = key(c.b);
+    const base = { a: A, b: B };
+    const dark = override.dark ?? this.dark;
+    switch (c.type) {
+      case 'wire': return [{ ...base, kind: 'R', R: 0.01 }];
+      case 'sw': return [{ ...base, kind: 'R', R: 0.02, open: override.switches === false ? true : !c.on }];
+      case 'button': return [{ ...base, kind: 'R', R: 0.05, open: override.switches === false ? true : !c.on }];
+      case 'pot': return [{ ...base, kind: 'R', R: Math.max(50, 1000 * POT_LEVELS[c.level]) }];
+      case 'ldr': return [{ ...base, kind: 'R', R: dark ? 200000 : 300 }];
+      case 'solar': return [{ ...base, kind: 'V', E: dark ? 0.15 : 5.5, r: 60 }];
+      case 'fuse': return [{ ...base, kind: 'R', R: 0.1, open: c.burnt }];
+      case 'cap': return [{ ...base, kind: 'C', C: 470e-6, Vprev: c.vc, dt: DT, open: c.burnt }];
+      case 'npn': {
+        const M = key(c.m);
+        return [{ a: A, b: B, kind: 'CE', beta: 120, ctrl: base0 + 1, open: c.burnt }, { a: M, b: B, kind: 'D', Vf: 0.65, Ron: 40, open: c.burnt }];
+      }
+      case 'timer': {
+        const M = key(c.m);
+        const st = override.timer ?? c.state;
+        const run = c.vcc >= 4.5;
+        return [{ a: M, b: B, kind: 'V', E: run && st ? c.vcc - 1.6 : 0, r: 30 }, { a: A, b: B, kind: 'R', R: 1800 }];
+      }
+      default:
+        if (c.def.ohms) return [{ ...base, kind: 'R', R: c.def.ohms, open: c.burnt }];
+        return [{ ...base, ...c.def.el, open: c.burnt }];
+    }
   }
 
   /** Pure evaluation (no side effects) used for "what if" checks. */
   evaluate(override = {}) {
-    const els = this.comps.map((c) => this.elementFor(c, override));
+    const els = [];
+    const first = this.comps.map((c) => { const i = els.length; els.push(...this.elementsFor(c, override, i)); return i; });
     const res = solve(els);
-    const comps = this.comps.map((c, i) => {
+    const V = (k) => res.V.get(k) || 0;
+    const comps = this.comps.map((c, n) => {
+      const i = first[n];
       const I = res.I[i];
-      const Vd = (res.V.get(els[i].a) || 0) - (res.V.get(els[i].b) || 0);
-      return { type: c.type, def: c.def, I, Vd, lit: !!c.def.led && I > 0.004 && I <= 0.05 && !c.burnt, active: c.type === 'buzzer' && I > 0.003 };
+      const Vd = V(key(c.a)) - V(key(c.b));
+      const Ib = c.type === 'npn' ? res.I[i + 1] : 0;
+      return { type: c.type, def: c.def, I, Vd, Ib, burnt: c.burnt, on: c.on, lit: !!c.def.led && I > 0.004 && I <= 0.05 && !c.burnt, active: c.type === 'buzzer' && I > 0.003 };
     });
     return { comps, res };
   }
@@ -294,8 +375,14 @@ export class CircuitMode {
     let burned = false;
     st.comps.forEach((s, i) => {
       const c = this.comps[i];
-      c.I = s.I; c.Vd = s.Vd;
+      c.I = s.I; c.Vd = s.Vd; c.Ib = s.Ib;
+      if (c.type === 'cap') c.vc = s.Vd;
+      if (c.type === 'timer') c.vcc = s.Vd;
       if (c.burnt) return;
+      if (c.type === 'fuse' && Math.abs(s.I) > 0.25) { this.burn(c, `Fuse blew at ${fmtSI(Math.abs(s.I), 'A')} — it just saved your circuit!`, true); burned = true; }
+      if (c.type === 'cap' && (s.Vd < -1 || s.Vd > 16)) { this.burn(c, s.Vd < 0 ? 'BANG! The electrolytic capacitor was in backwards (+ leg to −).' : 'Capacitor over-voltage!'); c.vc = 0; burned = true; }
+      if (c.type === 'npn' && (s.I > 0.6 || s.Ib > 0.05)) { this.burn(c, `Transistor fried (${s.Ib > 0.05 ? 'base current too high — add a base resistor' : 'collector current too high'}).`); burned = true; }
+      if (c.type === 'diode' && Math.abs(s.I) > 1) { this.burn(c, 'Diode burned out — too much current.'); burned = true; }
       if (c.def.led && s.I > 0.05) { this.burn(c, `${c.def.label} burned out at ${fmtSI(s.I, 'A')}! Use a resistor.`); burned = true; }
       if (c.def.ohms && s.I * s.I * c.def.ohms > 0.6) { this.burn(c, `${c.def.label} resistor overheated (${(s.I * s.I * c.def.ohms).toFixed(1)} W)!`); burned = true; }
     });
@@ -311,11 +398,12 @@ export class CircuitMode {
     this.renderReadout();
   }
 
-  burn(c, msg) {
+  burn(c, msg, quiet = false) {
     c.burnt = true;
     sfx.pop();
-    toast(msg, 'error', 3500);
-    this.app.shake();
+    toast(msg, quiet ? 'warn' : 'error', 3500);
+    if (!quiet) { this.app.shake(); unlock('burn'); }
+    if (c.type === 'fuse') { c.obj.userData.filament.visible = false; return; }
     if (c.obj.userData.lens) { c.obj.userData.lens.color.set(0x222222); c.obj.userData.lens.emissiveIntensity = 0; c.obj.userData.light.intensity = 0; }
     c.obj.traverse((o) => { if (o.isMesh && o.material && o.material.color && !o.userData.keep && c.def.ohms) o.material = colorMat(0x2a2016, 0.9); });
     // smoke puffs
@@ -349,6 +437,8 @@ export class CircuitMode {
         u.light.intensity = b * 0.8;
       }
       if (c.type === 'buzzer' && c.I > 0.003) buzzing = true;
+      if (c.type === 'cap' && u.glow) u.glow.emissiveIntensity = Math.min(2, Math.max(0, c.vc) / 4.5);
+      if (c.type === 'timer' && u.led) u.led.emissiveIntensity = c.state && c.vcc >= 4.5 ? 2.5 : 0;
       if (c.type.startsWith('bat')) {
         const hot = Math.abs(c.I) > 1.5;
         c.obj.traverse((o) => { if (o.isMesh && o.material && o.material.emissive && !o.userData.hotMat && hot) { o.userData.hotMat = true; o.material = o.material.clone(); o.material.emissive.set(0x661100); } });
@@ -363,6 +453,17 @@ export class CircuitMode {
       if (c.type === 'buzzer' && c.I > 0.003) c.obj.children[1] && (c.obj.children[1].position.y = 0.75 + Math.sin(t * 90) * 0.01);
     }
     if (this.pendingMarker.visible) this.pendingMarker.material.opacity = 0.5 + 0.3 * Math.sin(t * 6);
+    // transient stepping for capacitors, 555 timers and push buttons
+    if (!this.comps.some((c) => c.type === 'cap' || c.type === 'timer' || (c.type === 'button' && c.on))) return;
+    this.acc += dt;
+    if (this.acc < DT) return;
+    this.acc = Math.min(this.acc - DT, DT);
+    const now = performance.now();
+    for (const c of this.comps) {
+      if (c.type === 'timer') { c.t += DT; const half = 0.5 / TIMER_HZ[c.level % 4]; if (c.t >= half) { c.t = 0; c.state = !c.state; } }
+      if (c.type === 'button' && c.on && now > c.pressedUntil) { c.on = false; c.obj.userData.setOn(false); }
+    }
+    this.simulate();
   }
 
   async complete() {
@@ -375,6 +476,10 @@ export class CircuitMode {
     s.rep += 1;
     this.app.persist();
     sfx.coin();
+    confetti();
+    addXp(30 + Math.round(this.mission.reward / 4));
+    if (this.mission.id === 'c-blink') unlock('blink');
+    if (MISSIONS.every((m) => !m.reward || s.completed[m.id])) unlock('circuits');
     const v = await modal('Project complete!', `<div class="verdict ok">${this.mission.goal.toUpperCase()}</div><p class="payout">Earned ${money(this.mission.reward)} · Reputation +1</p>`, [{ label: 'Keep tinkering', value: 'stay' }, { label: 'Back to menu', value: 'home', kind: 'primary' }]);
     if (v === 'home') this.app.home();
   }
@@ -384,7 +489,7 @@ export class CircuitMode {
     if (v) this.app.home();
   }
 
-  dispose() { buzz(false); }
+  dispose() { buzz(false); if (this.baseExposure) this.stage.renderer.toneMappingExposure = this.baseExposure; }
 }
 
 export { M };

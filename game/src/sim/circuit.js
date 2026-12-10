@@ -6,13 +6,16 @@
 // Batteries (EMF E, internal resistance r): G = 1/r, J = E/r.
 // LEDs (piecewise linear diode): ON  -> G = 1/Ron, J = Vf/Ron ;  OFF -> G = Goff, J = 0.
 // Resistive loads (resistor, wire, closed switch, motor, lamp, buzzer, pot): J = 0.
-// Non-linear elements are resolved by iterating their ON/OFF states until consistent.
+// Capacitors (backward-Euler companion model): G = C/dt, J = G * Vprev.
+// NPN transistors: a base-emitter diode plus a collector-emitter element that is either
+// saturated (≈0.2 V drop) or an active current source limited to beta * Ib.
+// Non-linear elements are resolved by iterating their states until consistent.
 
 export const G_OFF = 1e-9;
 const G_LEAK = 1e-9;
 
 /**
- * @param elements array of { a, b, kind: 'R'|'V'|'D', R, E, r, Vf, Ron, open }
+ * @param elements array of { a, b, kind: 'R'|'V'|'D'|'C'|'CE', R, E, r, Vf, Ron, C, Vprev, dt, beta, ctrl, open }
  *                 a/b are arbitrary hashable node keys.
  * @returns { V: Map(node->volts), I: number[] current a->b per element, ok }
  */
@@ -27,21 +30,39 @@ export function solve(elements) {
   const V = new Map();
   if (n === 0) return { V, I, ok: true };
 
-  const on = elements.map((e) => e.kind === 'D' && false);
+  const on = elements.map(() => false);
+  const ce = elements.map((e) => (e.kind === 'CE' ? { sat: false, Ic: 0 } : null));
   let x = new Float64Array(n);
   let iter = 0;
-  for (; iter < 40; iter++) {
+  const MAX = 80;
+  for (; iter < MAX; iter++) {
     const A = Array.from({ length: n }, () => new Float64Array(n));
     const b = new Float64Array(n);
     for (let k = 0; k < n; k++) A[k][k] += G_LEAK;
     elements.forEach((e, i) => {
-      const [G, J] = stamp(e, on[i]);
+      const [G, J] = stamp(e, on[i], ce[i]);
       const p = nodes.get(e.a), q = nodes.get(e.b);
       A[p][p] += G; A[q][q] += G; A[p][q] -= G; A[q][p] -= G;
       b[p] += J; b[q] -= J;
     });
     x = gauss(A, b);
     let changed = false;
+    elements.forEach((e, i) => {
+      const s = ce[i];
+      if (!s || e.open) return;
+      const be = elements[e.ctrl];
+      const [Gb, Jb] = stamp(be, on[e.ctrl]);
+      const Ib = Math.max(0, Gb * (x[nodes.get(be.a)] - x[nodes.get(be.b)]) - Jb);
+      const lim = e.beta * Ib;
+      const vce = x[nodes.get(e.a)] - x[nodes.get(e.b)];
+      if (s.sat) {
+        const Ice = (vce - VSAT) / RSAT;
+        if (Ice > lim * 1.001 + 1e-7) { s.sat = false; s.Ic = lim; changed = true; }
+      } else {
+        if (Math.abs(s.Ic - lim) > 1e-7 + lim * 1e-3) { s.Ic = lim; changed = true; }
+        if (vce < VSAT && lim > 1e-7) { s.sat = true; changed = true; }
+      }
+    });
     elements.forEach((e, i) => {
       if (e.kind !== 'D' || e.open) return;
       const vd = x[nodes.get(e.a)] - x[nodes.get(e.b)];
@@ -51,18 +72,22 @@ export function solve(elements) {
     if (!changed) break;
   }
   elements.forEach((e, i) => {
-    const [G, J] = stamp(e, on[i]);
+    const [G, J] = stamp(e, on[i], ce[i]);
     I[i] = G * (x[nodes.get(e.a)] - x[nodes.get(e.b)]) - J;
   });
   for (const [key, idx] of nodes) V.set(key, x[idx]);
-  return { V, I, ok: iter < 40 };
+  return { V, I, ok: iter < MAX };
 }
 
-function stamp(e, isOn) {
+const VSAT = 0.2, RSAT = 2;
+
+function stamp(e, isOn, s) {
   if (e.open) return [G_OFF, 0];
   switch (e.kind) {
     case 'V': return [1 / e.r, e.E / e.r];
     case 'D': return isOn ? [1 / e.Ron, e.Vf / e.Ron] : [G_OFF, 0];
+    case 'C': { const G = e.C / e.dt; return [G, G * e.Vprev]; }
+    case 'CE': return s && s.sat ? [1 / RSAT, VSAT / RSAT] : [G_OFF, -(s ? s.Ic : 0)];
     default: return [1 / Math.max(e.R, 1e-4), 0];
   }
 }

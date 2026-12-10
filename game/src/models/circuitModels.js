@@ -206,3 +206,120 @@ export function smokePuff() {
 }
 
 export { torus };
+
+// ---------------- v2 components ----------------
+export function diodeModel(len) {
+  const g = new THREE.Group();
+  const h = 0.45;
+  legs(g, len, h, 0.5);
+  const body = cyl(0.2, 0.2, 1.0, colorMat(0x151515, 0.45), 14);
+  body.rotation.z = Math.PI / 2; body.position.set(len / 2, h, 0);
+  g.add(body);
+  const band = cyl(0.205, 0.205, 0.14, colorMat(0xcfcfcf, 0.4, 0.6), 14);
+  band.rotation.z = Math.PI / 2; band.position.set(len / 2 + 0.36, h, 0); // cathode (−) toward B
+  g.add(band);
+  return g;
+}
+
+export function capacitorModel(len) {
+  const g = new THREE.Group();
+  const h = 0.35;
+  legs(g, len, h, 0.55);
+  const can = cyl(0.55, 0.55, 1.9, colorMat(0x1c3f7a, 0.35, 0.2), 24);
+  can.position.set(len / 2, h + 0.95, 0);
+  g.add(can);
+  const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.7, 24, 1, true, 0.3, 0.9), colorMat(0xd8dde6, 0.4));
+  sm.position.copy(can.position); sm.rotation.y = Math.PI / 2;
+  g.add(sm);
+  g.add(at(cyl(0.5, 0.5, 0.04, M.alu, 24), len / 2, h + 1.92, 0));
+  // charge glow ring shows stored energy
+  const glow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x3fb6ff, emissiveIntensity: 0 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 6, 24), glow);
+  ring.rotation.x = Math.PI / 2; ring.position.set(len / 2, h + 1.96, 0);
+  g.add(ring);
+  g.userData.glow = glow;
+  return g;
+}
+
+/** 3-pin parts (transistor, 555 module): pins at 0, len/2, len. */
+function pins3(g, len, h) { lead(g, 0, h); lead(g, len / 2, h); lead(g, len, h); }
+
+export function transistorModel(len) {
+  const g = new THREE.Group();
+  const h = 0.6;
+  pins3(g, len, h);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 20, 1, false, 0, Math.PI), colorMat(0x111111, 0.4));
+  body.position.set(len / 2, h + 0.55, 0); body.rotation.y = Math.PI / 2;
+  g.add(body);
+  g.add(at(box(1.1, 1.1, 0.04, colorMat(0x141414, 0.35)), len / 2, h + 0.55, 0));
+  bridge(g, 0, len / 2 - 0.4, h); bridge(g, len / 2 + 0.4, len, h);
+  g.add(decal(labelTexture('NPN', '#141414', '#cfcfcf', 128, 64, 'bold 40px sans-serif'), 0.9, 0.45, [len / 2, h + 0.7, -0.03], [0, 0, -1], [-1, 0, 0]));
+  return g;
+}
+
+export function timerModel(len) {
+  const g = new THREE.Group();
+  const h = 0.4;
+  pins3(g, len, h);
+  g.add(at(box(len + 1.2, 0.12, 2.6, colorMat(0x1d4fa0, 0.5)), len / 2, h + 0.06, 0));
+  g.add(at(box(1.6, 0.4, 1.0, colorMat(0x151515, 0.5)), len / 2, h + 0.32, -0.4));
+  g.add(decal(labelTexture('NE555', '#151515', '#bbbbbb', 128, 64, 'bold 36px sans-serif'), 1.3, 0.55, [len / 2, h + 0.53, -0.4], [0, 1, 0], [1, 0, 0]));
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) g.add(at(box(0.12, 0.25, 0.2, M.steelLight), len / 2 - 0.6 + i * 0.4, h + 0.18, -0.4 + s * 0.55));
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff2a2a, emissiveIntensity: 0 });
+  g.add(at(box(0.3, 0.2, 0.3, ledMat), len / 2 + 0.9, h + 0.22, 0.7));
+  g.add(at(box(0.5, 0.25, 0.5, colorMat(0x2266aa, 0.4)), len / 2 - 0.9, h + 0.24, 0.7)); // trimmer pot
+  g.add(decal(labelTexture('+   OUT   −', '#1d4fa0', '#ffffff', 256, 48, 'bold 30px sans-serif'), len + 0.8, 0.3, [len / 2, h + 0.125, 1.05], [0, 1, 0], [1, 0, 0]));
+  g.userData.led = ledMat;
+  return g;
+}
+
+export function ldrModel(len) {
+  const g = new THREE.Group();
+  const h = 0.6;
+  legs(g, len, h, 0.35);
+  g.add(at(cyl(0.45, 0.45, 0.25, colorMat(0xd6a35a, 0.4), 20), len / 2, h + 0.12, 0));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.02, 20), new THREE.MeshStandardMaterial({ color: 0xc2541f, roughness: 0.3, emissive: 0x000000 }));
+  top.position.set(len / 2, h + 0.26, 0);
+  g.add(top);
+  for (let i = 0; i < 4; i++) g.add(at(box(0.6, 0.02, 0.05, M.alu), len / 2, h + 0.275, -0.25 + i * 0.17));
+  return g;
+}
+
+export function solarModel(len) {
+  const g = new THREE.Group();
+  const h = 0.5;
+  lead(g, 0, h); lead(g, len, h);
+  const W = len + 1.2, D = 3.2;
+  g.add(at(box(W, 0.15, D, M.alu), len / 2, h + 0.1, 0));
+  const cell = colorMat(0x0e2a5c, 0.15, 0.6);
+  const cols = Math.max(2, Math.round(W / 1.4));
+  for (let i = 0; i < cols; i++) for (let j = 0; j < 2; j++) g.add(at(box(W / cols - 0.12, 0.04, D / 2 - 0.15, cell), -0.6 + (i + 0.5) * W / cols, h + 0.2, -D / 4 + j * D / 2));
+  bridge(g, 0, 0, h);
+  return g;
+}
+
+export function fuseModel(len) {
+  const g = new THREE.Group();
+  const h = 0.55;
+  legs(g, len, h, 0.75);
+  const glass = new THREE.MeshStandardMaterial({ color: 0xddeeff, transparent: true, opacity: 0.35, roughness: 0.05 });
+  const t = cyl(0.25, 0.25, 1.1, glass, 16); t.rotation.z = Math.PI / 2; t.position.set(len / 2, h, 0); g.add(t);
+  for (const s of [-1, 1]) { const c = cyl(0.27, 0.27, 0.22, M.steelLight, 16); c.rotation.z = Math.PI / 2; c.position.set(len / 2 + s * 0.62, h, 0); g.add(c); }
+  const wire = cyl(0.025, 0.025, 1.1, colorMat(0xcccccc, 0.3, 0.8), 6); wire.rotation.z = Math.PI / 2; wire.position.set(len / 2, h, 0);
+  g.add(wire);
+  g.userData.filament = wire;
+  return g;
+}
+
+export function buttonModel(len) {
+  const g = new THREE.Group();
+  const h = 0.3;
+  legs(g, len, h, 0.6);
+  g.add(at(box(1.2, 0.5, 1.2, colorMat(0x1a1a1a, 0.5), 0.05), len / 2, h + 0.25, 0));
+  const cap = cyl(0.38, 0.38, 0.35, colorMat(0xd23b3b, 0.4), 20);
+  cap.position.set(len / 2, h + 0.68, 0);
+  g.add(cap);
+  g.userData.cap = cap;
+  g.userData.setOn = (on) => { cap.position.y = h + (on ? 0.55 : 0.68); };
+  return g;
+}

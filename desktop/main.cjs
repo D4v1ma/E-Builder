@@ -26,7 +26,7 @@ function createWindow() {
     },
   });
   Menu.setApplicationMenu(null);
-  win.webContents.setUserAgent(win.webContents.getUserAgent() + ' EBuilderDesktop/1.0');
+  win.webContents.setUserAgent(win.webContents.getUserAgent() + ' EBuilderDesktop/2.0');
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   win.once('ready-to-show', () => win.show());
 

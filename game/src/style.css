@@ -344,3 +344,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .big-ico { font-size: 56px; }
 .ph-game { aspect-ratio: 9 / 13; }
 .phone-os .game { color: #111; }
+#lights.off { background: #0b1220; filter: grayscale(1) brightness(0.6); }
